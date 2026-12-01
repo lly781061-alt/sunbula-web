@@ -3,7 +3,8 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
 
 jobs:
   build:
@@ -17,7 +18,6 @@ jobs:
           SETTINGS_PATH=$(find extracted_src \( -name "settings.gradle.kts" -o -name "settings.gradle" \) -type f | head -n 1)
           if [ -z "$SETTINGS_PATH" ]; then
             echo "Android project settings file not found"
-            find extracted_src -maxdepth 4
             exit 1
           fi
           PROJECT_DIR=$(dirname "$SETTINGS_PATH")
@@ -31,49 +31,14 @@ jobs:
 
           if [ -n "$INDEX_FILE" ]; then
             cp "$INDEX_FILE" app/src/main/assets/index.html
-            cat <<'EOF' > patch_index.py
+            python3 -c '
 from pathlib import Path
-
 p = Path("app/src/main/assets/index.html")
 html = p.read_text(encoding="utf-8", errors="ignore")
-
-toast_script = """
-<script>
-(function () {
-  function showToast(msg) {
-    try {
-      var el = document.getElementById("sunbula-toast");
-      if (!el) {
-        el = document.createElement("div");
-        el.id = "sunbula-toast";
-        el.style.cssText = "position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#ffffff;padding:10px 18px;border-radius:10px;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,0.25);max-width:90%;text-align:center;transition:opacity 0.25s;";
-        document.body.appendChild(el);
-      }
-      el.textContent = String(msg || "");
-      el.style.opacity = "1";
-      el.style.display = "block";
-      clearTimeout(window.__sunbulaToastTimer);
-      window.__sunbulaToastTimer = setTimeout(function () {
-        el.style.opacity = "0";
-        setTimeout(function () { el.style.display = "none"; }, 250);
-      }, 2500);
-    } catch (e) {}
-  }
-  window.alert = function (msg) {
-    showToast(msg);
-  };
-})();
-</script>
-"""
-
-if "</body>" in html:
-    html = html.replace("</body>", toast_script + "\n</body>", 1)
-else:
-    html = html + toast_script
-
+script = "<script>(function(){window.alert=function(m){try{var d=document.createElement(\"div\");d.textContent=String(m||\"\");d.style.cssText=\"position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,0.25);max-width:90%;text-align:center\";document.body.appendChild(d);setTimeout(function(){d.remove()},2500)}catch(e){}}})();</script>"
+html = html.replace("</body>", script + "</body>", 1) if "</body>" in html else html + script
 p.write_text(html, encoding="utf-8")
-EOF
-            python3 patch_index.py
+'
           fi
 
           if [ -n "$BRIDGE_FILE" ]; then
@@ -83,17 +48,14 @@ EOF
       - name: Configure app name and WebView
         run: |
           if [ -f "app/src/main/res/values/strings.xml" ]; then
-            cat <<'EOF' > patch_strings.py
+            python3 -c '
 import re
 from pathlib import Path
-
 p = Path("app/src/main/res/values/strings.xml")
 txt = p.read_text(encoding="utf-8", errors="ignore")
-if 'name="app_name"' in txt:
-    txt = re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">السنبلة</string>', txt, flags=re.S)
-    p.write_text(txt, encoding="utf-8")
-EOF
-            python3 patch_strings.py
+txt = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">السنبلة</string>", txt, flags=re.S)
+p.write_text(txt, encoding="utf-8")
+'
           fi
 
           MAIN_ACTIVITY=$(find app/src/main -name "MainActivity.*" -type f | head -n 1)
@@ -118,10 +80,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val webView = WebView(this)
         setContentView(webView)
-
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = WebChromeClient()
-
         val settings = webView.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -129,7 +89,6 @@ class MainActivity : AppCompatActivity() {
         settings.allowFileAccess = true
         settings.allowContentAccess = true
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-
         webView.loadUrl("file:///android_asset/index.html")
     }
 }
@@ -154,15 +113,10 @@ EOF
           grep -q "^android.useAndroidX=" gradle.properties && sed -i 's/^android.useAndroidX=.*/android.useAndroidX=true/' gradle.properties || echo "android.useAndroidX=true" >> gradle.properties
           gradle wrapper --gradle-version 8.9
           chmod +x gradlew
-          set -o pipefail
-          ./gradlew assembleDebug --console=plain 2>&1 | tee gradle_build.log | grep -E "FAILURE:|What went wrong:|Execution failed|Caused by:|e: |error:|Exception" -A 5 || true
-          test -f app/build/outputs/apk/debug/*.apk || ls -la app/build/outputs/apk/debug/ 2>/dev/null || exit 1
+          ./gradlew assembleDebug
 
-      - name: Upload APK and Log
-        if: always()
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: sunbula-app-debug
-          path: |
-            **/build/outputs/apk/debug/*.apk
-            gradle_build.log
+          path: "**/build/outputs/apk/debug/*.apk"
