@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip, copy web assets, patch alerts, and wire WebView
+      - name: Unzip and locate project
         run: |
           unzip -q "SunbulaWeb(1).zip" -d extracted_src
           SETTINGS_PATH=$(find extracted_src \( -name "settings.gradle.kts" -o -name "settings.gradle" \) -type f | head -n 1)
@@ -23,71 +23,77 @@ jobs:
           PROJECT_DIR=$(dirname "$SETTINGS_PATH")
           cp -r "$PROJECT_DIR"/* .
 
+      - name: Copy assets and patch alerts
+        run: |
           mkdir -p app/src/main/assets
           INDEX_FILE=$(find extracted_src -name "index.html" -type f | head -n 1)
           BRIDGE_FILE=$(find extracted_src -name "bridge.js" -type f | head -n 1)
 
           if [ -n "$INDEX_FILE" ]; then
             cp "$INDEX_FILE" app/src/main/assets/index.html
-            python3 - <<'PY'
+            cat <<'EOF' > patch_index.py
 from pathlib import Path
+
 p = Path("app/src/main/assets/index.html")
 html = p.read_text(encoding="utf-8", errors="ignore")
 
-toast_helper = """
+toast_script = """
 <script>
-(function() {
-  function showSunbulaToast(msg) {
+(function () {
+  function showToast(msg) {
     try {
-      let box = document.getElementById('sunbula-toast');
-      if (!box) {
-        box = document.createElement('div');
-        box.id = 'sunbula-toast';
-        box.style.cssText = 'position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#ffffff;padding:10px 18px;border-radius:10px;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,0.25);max-width:90%;text-align:center;transition:opacity 0.3s;';
-        document.body.appendChild(box);
+      var el = document.getElementById("sunbula-toast");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "sunbula-toast";
+        el.style.cssText = "position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#ffffff;padding:10px 18px;border-radius:10px;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,0.25);max-width:90%;text-align:center;transition:opacity 0.25s;";
+        document.body.appendChild(el);
       }
-      box.textContent = String(msg || '');
-      box.style.opacity = '1';
-      box.style.display = 'block';
+      el.textContent = String(msg || "");
+      el.style.opacity = "1";
+      el.style.display = "block";
       clearTimeout(window.__sunbulaToastTimer);
-      window.__sunbulaToastTimer = setTimeout(() => {
-        box.style.opacity = '0';
-        setTimeout(() => { box.style.display = 'none'; }, 300);
-      }, 2600);
+      window.__sunbulaToastTimer = setTimeout(function () {
+        el.style.opacity = "0";
+        setTimeout(function () { el.style.display = "none"; }, 250);
+      }, 2500);
     } catch (e) {}
   }
-  window.alert = function(msg) {
-    showSunbulaToast(msg);
+  window.alert = function (msg) {
+    showToast(msg);
   };
 })();
 </script>
 """
 
 if "</body>" in html:
-    html = html.replace("</body>", toast_helper + "\n</body>", 1)
+    html = html.replace("</body>", toast_script + "\n</body>", 1)
 else:
-    html = html + toast_helper
+    html = html + toast_script
 
 p.write_text(html, encoding="utf-8")
-PY
-            echo "Copied and patched index.html from $INDEX_FILE"
+EOF
+            python3 patch_index.py
           fi
 
           if [ -n "$BRIDGE_FILE" ]; then
             cp "$BRIDGE_FILE" app/src/main/assets/bridge.js
-            echo "Copied bridge.js from $BRIDGE_FILE"
           fi
 
+      - name: Configure app name and WebView
+        run: |
           if [ -f "app/src/main/res/values/strings.xml" ]; then
-            python3 - <<'PY'
+            cat <<'EOF' > patch_strings.py
 import re
 from pathlib import Path
+
 p = Path("app/src/main/res/values/strings.xml")
 txt = p.read_text(encoding="utf-8", errors="ignore")
 if 'name="app_name"' in txt:
     txt = re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">السنبلة</string>', txt, flags=re.S)
     p.write_text(txt, encoding="utf-8")
-PY
+EOF
+            python3 patch_strings.py
           fi
 
           MAIN_ACTIVITY=$(find app/src/main -name "MainActivity.*" -type f | head -n 1)
@@ -95,7 +101,7 @@ PY
             case "$MAIN_ACTIVITY" in
               *.kt)
                 PKG=$(grep -E '^package ' "$MAIN_ACTIVITY" | head -n 1 | sed 's/package //; s/;.*//')
-                cat > "$MAIN_ACTIVITY" <<EOF
+                cat <<EOF > "$MAIN_ACTIVITY"
 package ${PKG:-com.example.sunbula}
 
 import android.annotation.SuppressLint
