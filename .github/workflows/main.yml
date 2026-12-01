@@ -11,18 +11,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip and locate project
+      - name: Unzip and locate Android project
         run: |
           unzip -q "SunbulaWeb(1).zip" -d extracted_src
-          GRADLEW_PATH=$(find extracted_src -name "gradlew" -type f | head -n 1)
-          if [ -z "$GRADLEW_PATH" ]; then
-            echo "gradlew not found inside SunbulaWeb(1).zip"
-            find extracted_src -maxdepth 3
+          SETTINGS_PATH=$(find extracted_src \( -name "settings.gradle.kts" -o -name "settings.gradle" \) -type f | head -n 1)
+          if [ -z "$SETTINGS_PATH" ]; then
+            echo "Android project settings file not found"
+            find extracted_src -maxdepth 4
             exit 1
           fi
-          PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+          PROJECT_DIR=$(dirname "$SETTINGS_PATH")
           cp -r "$PROJECT_DIR"/* .
-          chmod +x gradlew
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -30,8 +29,16 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        run: |
+          if [ ! -f "./gradlew" ]; then
+            gradle wrapper --gradle-version 8.7
+          fi
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
