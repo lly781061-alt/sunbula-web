@@ -14,10 +14,17 @@ jobs:
 
       - name: Unzip and locate project
         run: |
-          unzip -q "SunbulaWeb(1).zip" -d extracted_src
+          ZIP_FILE=$(find . -maxdepth 3 -name "*.zip" -type f | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No .zip file found in repository root"
+            ls -la
+            exit 1
+          fi
+          unzip -q "$ZIP_FILE" -d extracted_src
           SETTINGS_PATH=$(find extracted_src \( -name "settings.gradle.kts" -o -name "settings.gradle" \) -type f | head -n 1)
           if [ -z "$SETTINGS_PATH" ]; then
             echo "Android project settings file not found"
+            find extracted_src -maxdepth 4
             exit 1
           fi
           PROJECT_DIR=$(dirname "$SETTINGS_PATH")
@@ -75,29 +82,33 @@ jobs:
           main_template = (
               "package ___PKG___\n\n"
               "import android.annotation.SuppressLint\n"
+              "import android.app.Activity\n"
               "import android.os.Bundle\n"
               "import android.webkit.WebChromeClient\n"
               "import android.webkit.WebSettings\n"
               "import android.webkit.WebView\n"
-              "import android.webkit.WebViewClient\n"
-              "import androidx.appcompat.app.AppCompatActivity\n\n"
-              "class MainActivity : AppCompatActivity() {\n"
+              "import android.webkit.WebViewClient\n\n"
+              "class MainActivity : Activity() {\n"
               "    @SuppressLint(\"SetJavaScriptEnabled\")\n"
               "    override fun onCreate(savedInstanceState: Bundle?) {\n"
               "        super.onCreate(savedInstanceState)\n"
-              "        val webView = WebView(this)\n"
-              "        setContentView(webView)\n"
-              "        webView.webViewClient = WebViewClient()\n"
-              "        webView.webChromeClient = WebChromeClient()\n"
-              "        val settings = webView.settings\n"
-              "        settings.javaScriptEnabled = true\n"
-              "        settings.domStorageEnabled = true\n"
-              "        settings.databaseEnabled = true\n"
-              "        settings.allowFileAccess = true\n"
-              "        settings.allowContentAccess = true\n"
-              "        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n"
-              "        webView.addJavascriptInterface(AppBridge(this), \"AndroidBridge\")\n"
-              "        webView.loadUrl(\"file:///android_asset/index.html\")\n"
+              "        try {\n"
+              "            val webView = WebView(this)\n"
+              "            setContentView(webView)\n"
+              "            webView.webViewClient = WebViewClient()\n"
+              "            webView.webChromeClient = WebChromeClient()\n"
+              "            val settings: WebSettings = webView.settings\n"
+              "            settings.javaScriptEnabled = true\n"
+              "            settings.domStorageEnabled = true\n"
+              "            settings.databaseEnabled = true\n"
+              "            settings.allowFileAccess = true\n"
+              "            settings.allowContentAccess = true\n"
+              "            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n"
+              "            try {\n"
+              "                webView.addJavascriptInterface(AppBridge(this), \"AndroidBridge\")\n"
+              "            } catch (_: Exception) {}\n"
+              "            webView.loadUrl(\"file:///android_asset/index.html\")\n"
+              "        } catch (_: Exception) {}\n"
               "    }\n"
               "}\n"
           )
