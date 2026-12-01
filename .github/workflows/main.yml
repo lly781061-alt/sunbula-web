@@ -53,15 +53,68 @@ jobs:
               txt = sf.read_text(encoding="utf-8", errors="ignore")
               txt = re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">السنبلة</string>', txt, flags=re.S)
               sf.write_text(txt, encoding="utf-8")
+
+          for grad_name in ["app/build.gradle.kts", "app/build.gradle"]:
+              gf = Path(grad_name)
+              if gf.exists():
+                  gtxt = gf.read_text(encoding="utf-8", errors="ignore")
+                  if "androidx.appcompat:appcompat" not in gtxt:
+                      if "dependencies {" in gtxt:
+                          gtxt = gtxt.replace("dependencies {", 'dependencies {\n    implementation("androidx.appcompat:appcompat:1.7.0")', 1)
+                      elif "dependencies{" in gtxt:
+                          gtxt = gtxt.replace("dependencies{", 'dependencies{\n    implementation("androidx.appcompat:appcompat:1.7.0")', 1)
+                  gf.write_text(gtxt, encoding="utf-8")
           PY
 
-      - name: Configure WebView
+      - name: Configure MainActivity and fix Kotlin issues
         run: |
-          MAIN_ACTIVITY=$(find app/src/main -name "MainActivity.kt" -type f | head -n 1)
-          if [ -n "$MAIN_ACTIVITY" ]; then
-            PKG=$(grep -E '^package ' "$MAIN_ACTIVITY" | head -n 1 | sed 's/package //; s/;.*//')
-            printf 'package %s\n\nimport android.annotation.SuppressLint\nimport android.os.Bundle\nimport android.webkit.WebChromeClient\nimport android.webkit.WebSettings\nimport android.webkit.WebView\nimport android.webkit.WebViewClient\nimport androidx.appcompat.app.AppCompatActivity\n\nclass MainActivity : AppCompatActivity() {\n    @SuppressLint("SetJavaScriptEnabled")\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        val webView = WebView(this)\n        setContentView(webView)\n        webView.webViewClient = WebViewClient()\n        webView.webChromeClient = WebChromeClient()\n        val settings = webView.settings\n        settings.javaScriptEnabled = true\n        settings.domStorageEnabled = true\n        settings.databaseEnabled = true\n        settings.allowFileAccess = true\n        settings.allowContentAccess = true\n        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n        webView.loadUrl("file:///android_asset/index.html")\n    }\n}\n' "${PKG:-com.example.sunbula}" > "$MAIN_ACTIVITY"
-          fi
+          python3 - << 'PY'
+          import re
+          from pathlib import Path
+
+          for main_kt in Path("app/src/main").rglob("MainActivity.kt"):
+              txt = main_kt.read_text(encoding="utf-8", errors="ignore")
+              m = re.search(r'^\s*package\s+([A-Za-z0-9_.]+)', txt, flags=re.M)
+              pkg = m.group(1) if m else "com.sunbula.hardware"
+              new_kt = f"""package {pkg}
+
+          import android.annotation.SuppressLint
+          import android.os.Bundle
+          import android.webkit.WebChromeClient
+          import android.webkit.WebSettings
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import androidx.appcompat.app.AppCompatActivity
+
+          class MainActivity : AppCompatActivity() {{
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {{
+                  super.onCreate(savedInstanceState)
+                  val webView = WebView(this)
+                  setContentView(webView)
+                  webView.webViewClient = WebViewClient()
+                  webView.webChromeClient = WebChromeClient()
+                  val settings = webView.settings
+                  settings.javaScriptEnabled = true
+                  settings.domStorageEnabled = true
+                  settings.databaseEnabled = true
+                  settings.allowFileAccess = true
+                  settings.allowContentAccess = true
+                  settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                  webView.loadUrl("file:///android_asset/index.html")
+              }}
+          }}
+          """
+              main_kt.write_text(new_kt, encoding="utf-8")
+
+          for bridge_kt in Path("app/src/main").rglob("AppBridge.kt"):
+              btxt = bridge_kt.read_text(encoding="utf-8", errors="ignore")
+              if "import android.provider.OpenableColumns" not in btxt:
+                  btxt = re.sub(r'(^\s*package\s+[^\n]+\n)', r'\1\nimport android.provider.OpenableColumns\n', btxt, count=1, flags=re.M)
+              btxt = re.sub(r'\bcontentResolver\b', 'context.contentResolver', btxt)
+              btxt = re.sub(r'\.getLong\(([^)]+)\)', r'.getLong(\1.coerceAtLeast(0))', btxt)
+              bridge_kt.write_text(btxt, encoding="utf-8")
+          PY
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
