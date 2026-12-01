@@ -1,3 +1,16 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Unpack project and place index.html
         run: |
           set -e
@@ -6,7 +19,38 @@
             exit 1
           fi
           ZIP=$(ls *.zip | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No .zip project file found in repository root"
+            exit 1
+          fi
           echo "Using zip: $ZIP"
           unzip -q "$ZIP" -d unpacked
           mkdir -p unpacked/SunbulaWeb/app/src/main/assets
           cp index.html unpacked/SunbulaWeb/app/src/main/assets/index.html
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        working-directory: unpacked/SunbulaWeb
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --no-daemon
+          else
+            gradle assembleDebug --no-daemon
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SunbulaDebugAPK
+          path: unpacked/SunbulaWeb/app/build/outputs/apk/debug/app-debug.apk
