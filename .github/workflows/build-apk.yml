@@ -1,37 +1,12 @@
-name: Build APK
-
-on:
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
       - name: Unpack project and place index.html
         run: |
           set -e
-          test -f index.html || { echo "ERROR: index.html is missing from the repository root"; exit 1; }
+          if [ ! -f index.html ]; then
+            echo "ERROR: index.html is missing from the repository root"
+            exit 1
+          fi
           ZIP=$(ls *.zip | head -n 1)
           echo "Using zip: $ZIP"
           unzip -q "$ZIP" -d unpacked
+          mkdir -p unpacked/SunbulaWeb/app/src/main/assets
           cp index.html unpacked/SunbulaWeb/app/src/main/assets/index.html
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Build debug APK
-        working-directory: unpacked/SunbulaWeb
-        run: gradle assembleDebug --no-daemon
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SunbulaDebugAPK
-          path: unpacked/SunbulaWeb/app/build/outputs/apk/debug/app-debug.apk
