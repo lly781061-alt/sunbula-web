@@ -23,94 +23,44 @@ jobs:
           PROJECT_DIR=$(dirname "$SETTINGS_PATH")
           cp -r "$PROJECT_DIR"/* .
 
-      - name: Copy assets and hide alert popup
+      - name: Copy assets and patch UI
         run: |
           mkdir -p app/src/main/assets
           INDEX_FILE=$(find extracted_src -name "index.html" -type f | head -n 1)
           BRIDGE_FILE=$(find extracted_src -name "bridge.js" -type f | head -n 1)
-
           if [ -n "$INDEX_FILE" ]; then
             cp "$INDEX_FILE" app/src/main/assets/index.html
           fi
-
           if [ -n "$BRIDGE_FILE" ]; then
             cp "$BRIDGE_FILE" app/src/main/assets/bridge.js
           fi
-
-          cat << 'EOF' > /tmp/patch_app.py
+          python3 - << 'PY'
           import re
           from pathlib import Path
 
           idx = Path("app/src/main/assets/index.html")
           if idx.exists():
               html = idx.read_text(encoding="utf-8", errors="ignore")
-              toast = (
-                  "<script>(function(){"
-                  "window.alert=function(msg){"
-                  "try{"
-                  "var d=document.createElement('div');"
-                  "d.textContent=String(msg||'');"
-                  "d.style.cssText='position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,0.25);max-width:90%;text-align:center';"
-                  "document.body.appendChild(d);"
-                  "setTimeout(function(){d.remove();},2400);"
-                  "}catch(e){}"
-                  "};"
-                  "})();</script>"
-              )
+              toast = "<script>(function(){window.alert=function(msg){try{var d=document.createElement('div');d.textContent=String(msg||'');d.style.cssText='position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99999;background:#1e293b;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,0.25);max-width:90%;text-align:center';document.body.appendChild(d);setTimeout(function(){d.remove();},2400);}catch(e){}}})();</script>"
               if "</body>" in html:
                   html = html.replace("</body>", toast + "</body>", 1)
               else:
                   html = html + toast
               idx.write_text(html, encoding="utf-8")
 
-          strings_file = Path("app/src/main/res/values/strings.xml")
-          if strings_file.exists():
-              txt = strings_file.read_text(encoding="utf-8", errors="ignore")
+          sf = Path("app/src/main/res/values/strings.xml")
+          if sf.exists():
+              txt = sf.read_text(encoding="utf-8", errors="ignore")
               txt = re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">السنبلة</string>', txt, flags=re.S)
-              strings_file.write_text(txt, encoding="utf-8")
-          EOF
-
-          python3 /tmp/patch_app.py
+              sf.write_text(txt, encoding="utf-8")
+          PY
 
       - name: Configure WebView
         run: |
-          MAIN_ACTIVITY=$(find app/src/main -name "MainActivity.*" -type f | head -n 1)
+          MAIN_ACTIVITY=$(find app/src/main -name "MainActivity.kt" -type f | head -n 1)
           if [ -n "$MAIN_ACTIVITY" ]; then
-            case "$MAIN_ACTIVITY" in
-              *.kt)
-                PKG=$(grep -E '^package ' "$MAIN_ACTIVITY" | head -n 1 | sed 's/package //; s/;.*//')
-                cat <<EOF > "$MAIN_ACTIVITY"
-          package ${PKG:-com.example.sunbula}
-
-          import android.annotation.SuppressLint
-          import android.os.Bundle
-          import android.webkit.WebChromeClient
-          import android.webkit.WebSettings
-          import android.webkit.WebView
-          import android.webkit.WebViewClient
-          import androidx.appcompat.app.AppCompatActivity
-
-          class MainActivity : AppCompatActivity() {
-              @SuppressLint("SetJavaScriptEnabled")
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  val webView = WebView(this)
-                  setContentView(webView)
-                  webView.webViewClient = WebViewClient()
-                  webView.webChromeClient = WebChromeClient()
-                  val settings = webView.settings
-                  settings.javaScriptEnabled = true
-                  settings.domStorageEnabled = true
-                  settings.databaseEnabled = true
-                  settings.allowFileAccess = true
-                  settings.allowContentAccess = true
-                  settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                  webView.loadUrl("file:///android_asset/index.html")
-              }
-          }
-          EOF
-                ;;
-            esac
+            PKG=$(grep -E '^package ' "$MAIN_ACTIVITY" | head -n 1 | sed 's/package //; s/;.*//')
+            printf 'package %s\n\nimport android.annotation.SuppressLint\nimport android.os.Bundle\nimport android.webkit.WebChromeClient\nimport android.webkit.WebSettings\nimport android.webkit.WebView\nimport android.webkit.WebViewClient\nimport androidx.appcompat.app.AppCompatActivity\n\nclass MainActivity : AppCompatActivity() {\n    @SuppressLint("SetJavaScriptEnabled")\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        val webView = WebView(this)\n        setContentView(webView)\n        webView.webViewClient = WebViewClient()\n        webView.webChromeClient = WebChromeClient()\n        val settings = webView.settings\n        settings.javaScriptEnabled = true\n        settings.domStorageEnabled = true\n        settings.databaseEnabled = true\n        settings.allowFileAccess = true\n        settings.allowContentAccess = true\n        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n        webView.loadUrl("file:///android_asset/index.html")\n    }\n}\n' "${PKG:-com.example.sunbula}" > "$MAIN_ACTIVITY"
           fi
 
       - name: Set up JDK 17
