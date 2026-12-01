@@ -35,6 +35,8 @@ jobs:
       - name: Build Debug APK
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          touch gradle.properties
+          grep -q "^android.useAndroidX=" gradle.properties && sed -i 's/^android.useAndroidX=.*/android.useAndroidX=true/' gradle.properties || echo "android.useAndroidX=true" >> gradle.properties
           gradle wrapper --gradle-version 8.9
           chmod +x gradlew
           set -o pipefail
