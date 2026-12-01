@@ -23,7 +23,12 @@ jobs:
             echo "No .zip file found"
             exit 1
           fi
+          echo "Using archive: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d extracted_src
+
+          echo "=== HTML files inside archive ==="
+          find extracted_src -type f -name "*.html" -exec ls -lh {} +
+
           SETTINGS_PATH=$(find extracted_src \( -name "settings.gradle.kts" -o -name "settings.gradle" \) -type f | head -n 1)
           if [ -z "$SETTINGS_PATH" ]; then
             echo "Android project settings file not found"
@@ -31,16 +36,22 @@ jobs:
             exit 1
           fi
           PROJECT_DIR=$(dirname "$SETTINGS_PATH")
-          cp -r "$PROJECT_DIR"/* .
+          cp -rf "$PROJECT_DIR"/* .
 
-      - name: Copy assets and patch alert popup
+      - name: Force copy real Sunbula HTML and patch alert
         run: |
           mkdir -p app/src/main/assets
-          INDEX_FILE=$(find extracted_src -name "index.html" -type f | head -n 1)
-          BRIDGE_FILE=$(find extracted_src -name "bridge.js" -type f | head -n 1)
-          if [ -n "$INDEX_FILE" ]; then
-            cp "$INDEX_FILE" app/src/main/assets/index.html
-            python3 - << 'PY'
+          HTML_FILE=$(find extracted_src -type f -name "*.html" -printf "%s %p\n" | sort -nr | head -n 1 | cut -d' ' -f2-)
+          echo "Selected largest HTML: $HTML_FILE"
+          if [ -z "$HTML_FILE" ]; then
+            echo "ERROR: No .html file found in extracted_src"
+            exit 1
+          fi
+          SIZE=$(wc -c < "$HTML_FILE")
+          echo "HTML size in bytes: $SIZE"
+          cp -f "$HTML_FILE" app/src/main/assets/index.html
+
+          python3 - << 'PY'
           import re
           from pathlib import Path
 
@@ -61,10 +72,7 @@ jobs:
               html = html + toast
           p.write_text(html, encoding="utf-8")
           PY
-          fi
-          if [ -n "$BRIDGE_FILE" ]; then
-            cp "$BRIDGE_FILE" app/src/main/assets/bridge.js
-          fi
+          ls -lh app/src/main/assets/index.html
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
