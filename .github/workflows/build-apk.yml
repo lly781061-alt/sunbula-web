@@ -11,7 +11,11 @@ jobs:
 
       - name: Unpack project and place index.html
         run: |
-          unzip -q SunbulaWeb_FINAL.zip -d unpacked
+          set -e
+          test -f index.html || { echo "ERROR: index.html is missing from the repository root"; exit 1; }
+          ZIP=$(ls *.zip | head -n 1)
+          echo "Using zip: $ZIP"
+          unzip -q "$ZIP" -d unpacked
           cp index.html unpacked/SunbulaWeb/app/src/main/assets/index.html
 
       - uses: actions/setup-java@v4
